@@ -206,11 +206,9 @@
   .gsub{padding:4px 14px 8px 102px; background:rgba(240,245,251,.55); border-bottom:1px solid var(--grid)}
   .gline{display:grid; grid-template-columns:56px 120px minmax(150px,1fr) minmax(180px,1.4fr); gap:10px; align-items:center; font-size:12px; padding:3px 0}
   .gline input.note{width:100%; box-sizing:border-box; border-color:var(--grid); background:rgba(255,255,255,.6)}
-  tr.gsubrow>td{padding:0}
-  tr.gsubrow .gsub{position:sticky; left:0; box-sizing:border-box; width:min(900px, var(--tw, calc(100vw - 120px))); padding-left:40px; white-space:normal}
-  tr.gsubrow .gline{grid-template-columns:56px 140px minmax(90px,230px) minmax(150px,320px); justify-content:start}
-  @media(max-width:760px){ .gsub{padding-left:14px} .gline{grid-template-columns:48px 1fr auto; } .gline input.note{grid-column:1/-1}
-    tr.gsubrow .gsub{width:var(--tw, calc(100vw - 72px)); padding-left:10px} tr.gsubrow .gline{grid-template-columns:48px 1fr auto} }
+  tr.row.gmem td{background:rgba(240,245,251,.6)} tr.row.gmem:hover td{background:rgba(255,255,255,.78)} tr.row.gmem.sel td{background:rgba(47,155,214,.10)}
+  tr.row.gmem td:first-child{box-shadow:inset 3px 0 0 var(--grid)}
+  @media(max-width:760px){ .gsub{padding-left:14px} .gline{grid-template-columns:48px 1fr auto; } .gline input.note{grid-column:1/-1}}
   input.note.unsaved:not(:focus){border-color:var(--amb)}
   .empty{padding:40px; text-align:center; color:var(--muted); font-size:13.5px}
   .rcards{display:grid; grid-template-columns:repeat(auto-fill,minmax(150px,1fr)); gap:10px; margin:6px 0 4px}
@@ -775,20 +773,17 @@ function paintLines(){
   const rows=sorted(filtered()), items=sorted(consolidate(rows));   // again after combining: a row's Ord / Short are its lines' totals
   $('lineCount').textContent=`${rows.length} of ${lines.filter(r=>r._active).length} lines`+(items.length<rows.length?` · ${items.length} rows (Marmaxx POs combined)`:'');
   const th='<tr>'+COLS.map(c=>`<th data-k="${c.k}">${c.h}${state.sort.k===c.k?`<span class="arrow">${state.sort.d>0?'▲':'▼'}</span>`:''}</th>`).join('')+'</tr>';
-  const tb=rows.length?items.map(r=>`<tr class="row${r._late?' late':r._tight?' tight':''}${!r._active?' inactive':''}${selected&&selected.Id===r.Id?' sel':''}" data-id="${r.Id}">`+
-    COLS.map(c=>`<td class="${c.n?'num':''}">${c.f?c.f(r):(c.d?fd(r[c.k]):esc(r[c.k]))||'<span class="dim">–</span>'}</td>`).join('')+'</tr>'+
-    (r._group&&isOpen(r)?`<tr class="gsubrow"><td colspan="${COLS.length}">${groupLinesHtml(r)}</td></tr>`:'')).join('')
+  const tr=(r,mem)=>`<tr class="row${mem?' gmem':r._late?' late':r._tight?' tight':''}${!r._active?' inactive':''}${selected&&selected.Id===r.Id&&(mem||!r._group||!isOpen(r))?' sel':''}" data-id="${r.Id}">`+
+    COLS.map(c=>`<td class="${c.n?'num':''}">${c.f?c.f(r):(c.d?fd(r[c.k]):esc(r[c.k]))||'<span class="dim">–</span>'}</td>`).join('')+'</tr>';
+  const tb=rows.length?items.map(r=>tr(r)+(r._group&&isOpen(r)?groupLinesSorted(r).map(m=>tr(m,true)).join(''):'')).join('')   // an opened combined row: every line under it, in the same columns
     :`<tr><td colspan="${COLS.length}" class="empty">Nothing matches. Clear a filter or wait for the next run.</td></tr>`;
   const t=$('linesTbl'); t.tHead.innerHTML=th; const nf=noteFocus(t.tBodies[0]);
   repainting=true; try{ t.tBodies[0].innerHTML=tb; } finally{ repainting=false; }   // Chrome fires blur on the removed inputs
   t.tHead.querySelectorAll('th').forEach(el=>el.onclick=()=>{ const k=el.dataset.k; state.sort=state.sort.k===k?{k,d:-state.sort.d}:{k,d:1}; paintLines(); });
   t.tBodies[0].querySelectorAll('tr.row').forEach(el=>el.onclick=()=>{ if(!typingIn(el)) openDrawer(lines.find(r=>r.Id==el.dataset.id)); });
   wireMarks(t.tBodies[0]); wireGroups(t.tBodies[0]);
-  wireNotes(t.tBodies[0]); noteRefocus(t.tBodies[0], nf); fitSubRows();
+  wireNotes(t.tBodies[0]); noteRefocus(t.tBodies[0], nf);
 }
-/* an opened combined row in the table stays within the table's visible width, whatever the window size */
-function fitSubRows(){ const t=$('linesTbl'), s=t&&t.parentElement; if(s&&s.clientWidth) t.style.setProperty('--tw', s.clientWidth+'px'); }
-addEventListener('resize', fitSubRows);
 /* note boxes on the board and in the table: Enter or leaving the box saves, Esc puts the saved text back */
 function wireNotes(root){
   root.querySelectorAll('input[data-note]').forEach(inp=>{ const id=inp.dataset.note, line=()=>lines.find(r=>r.Id==id);
@@ -1074,16 +1069,16 @@ function groupBreakdown(G){
 }
 function groupStyleCell(G){ const styles=[...new Set(G._members.map(r=>r.Style))], open=isOpen(G);
   return `<span class="gsty" title="${esc(groupBreakdown(G))}">${esc(styles[0])}${styles.length>1?` +${styles.length-1}`:''}</span>`+
-    `<button type="button" class="gn" data-gopen="${G._gid}" aria-expanded="${open}" title="${open?'Hide the lines':'Show each line, with its own note box'}">${open?'▾':'▸'} ${G._members.length} lines</button>`; }
+    `<button type="button" class="gn" data-gopen="${G._gid}" aria-expanded="${open}" title="${open?'Hide the lines':'Show each line on its own'}">${open?'▾':'▸'} ${G._members.length} lines</button>`; }
 /* a combined row opened: each of its lines with its own note box (the usual one-line note, saved on Enter or leaving it).
    Kept by line, so the row stays open when a refresh changes its ETA, status or container */
 const openLines=new Set(), isOpen=G=>G._members.some(m=>openLines.has(m.Id));
 /* a line saved here sits in a combined row on screen: that row's own note box has to catch up */
 function inShownGroup(id){ const root=state.tab==='board'?$('boardList'):state.tab==='lines'?$('linesTbl'):null;
   return !!root&&[...root.querySelectorAll('input[data-gnote]')].some(g=>((groupById.get(g.dataset.gnote)||{})._members||[]).some(m=>m.Id===id)); }
-function groupLinesHtml(G){
-  const ms=[...G._members].sort((a,b)=>String(a.Style).localeCompare(String(b.Style))||dcOf(a.CustPO).localeCompare(dcOf(b.CustPO)));
-  return `<div class="gsub">`+ms.map(r=>`<div class="gline"><span>DC ${esc(dcOf(r.CustPO)||'?')}</span><span>${esc(r.Style)}</span>`+
+const groupLinesSorted=G=>[...G._members].sort((a,b)=>String(a.Style).localeCompare(String(b.Style))||dcOf(a.CustPO).localeCompare(dcOf(b.CustPO)));
+function groupLinesHtml(G){   // the board's short list; All lines shows each line as a full row instead
+  return `<div class="gsub">`+groupLinesSorted(G).map(r=>`<div class="gline"><span>DC ${esc(dcOf(r.CustPO)||'?')}</span><span>${esc(r.Style)}</span>`+
     `<span>${(+r.QtyOrd||0).toLocaleString('en-US')} ordered${r.ShortQty?` · <b style="color:var(--short)">${r.ShortQty} short</b>`:''}${r._rev?' · <span class="dim">reviewed</span>':''}</span>`+
     `${noteBox(r,'Note for this line…')}</div>`).join('')+'</div>';
 }
